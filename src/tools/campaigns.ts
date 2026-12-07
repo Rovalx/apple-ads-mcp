@@ -151,7 +151,9 @@ Side effects: Campaign starts spending immediately if status=ENABLED and budget 
       title: "Update Campaign",
       description: `Update a campaign's configuration. Only provided fields are changed; omitted fields are left unchanged.
 
-Important: changing countriesOrRegions will clear existing geo targeting (ad-group-level locality/admin area targets). Budget changes take effect immediately. Setting status to PAUSED stops all ad delivery.`,
+Important: changing countriesOrRegions will clear existing geo targeting (ad-group-level locality/admin area targets). Budget changes take effect immediately. Setting status to PAUSED stops all ad delivery.
+
+Platform API v1 CampaignUpdate includes mutable startTime and endTime (format yyyy-MM-dd'T'HH:mm:ss.SSS, UTC). Pass them as YYYY-MM-DD; they are sent as YYYY-MM-DDT00:00:00.000. Apple rejects a startTime in the past.`,
       inputSchema: {
         campaignId: z.number().describe("The campaign ID"),
         name: z.string().optional().describe("New campaign name"),
@@ -160,17 +162,24 @@ Important: changing countriesOrRegions will clear existing geo targeting (ad-gro
         dailyBudgetAmount: z.string().optional().describe("New daily budget cap (e.g., '1.50')"),
         countriesOrRegions: z.array(z.string()).optional().describe("New country/region codes — WARNING: clears geo targeting"),
         currency: z.string().optional().describe("Currency code (default 'USD')"),
+        startTime: z.string().optional().describe("New campaign start time (YYYY-MM-DD). Sent as YYYY-MM-DDT00:00:00.000. Apple rejects start times in the past."),
+        endTime: z.string().optional().describe("New campaign end time (YYYY-MM-DD). Sent as YYYY-MM-DDT00:00:00.000. Omit to leave the current end time unchanged."),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
-    async ({ campaignId, name, status, budgetAmount, dailyBudgetAmount, countriesOrRegions, currency }) => {
+    async ({ campaignId, name, status, budgetAmount, dailyBudgetAmount, countriesOrRegions, currency, startTime, endTime }) => {
       try {
+        if (startTime) validateDate(startTime, "startTime");
+        if (endTime) validateDate(endTime, "endTime");
+
         const cur = currency ?? "USD";
         const body: Record<string, unknown> = {};
         if (name) body.name = name;
         if (status) body.status = status;
         if (dailyBudgetAmount) body.dailyBudget = dailyBudget(dailyBudgetAmount, cur);
         if (countriesOrRegions) body.targeting = { countryOrRegion: { include: countriesOrRegions } };
+        if (startTime) body.startTime = toISO8601(startTime);
+        if (endTime) body.endTime = toISO8601(endTime);
 
         if (Object.keys(body).length === 0) {
           const ignored = budgetAmount?.trim() ? " Lifetime budget was not sent; Platform API v1 deprecated it." : "";

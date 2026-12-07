@@ -376,6 +376,8 @@ Selected ad account is stored in `~/.apple-ads-mcp/state-v1.json`. Version 1.x k
 
 `get_campaign_report` and `get_geo_performance` filter campaign reports on field `id`. `MONTHLY` granularity must start on the 1st and end on the last day of a month. Campaign-level `list_negative_keywords` sends `campaignId EQUALS` and `adGroupId IS_NULL`.
 
+`update_ad_group` accepts optional `startTime` (Platform API v1 `AdGroupUpdate.startTime`), in addition to `endTime`. `update_campaign` accepts optional `startTime` and `endTime` (`CampaignUpdate` marks both mutable). Pass either as `YYYY-MM-DD`; the server sends `YYYY-MM-DDT00:00:00.000`. Apple rejects a start time in the past.
+
 Keyword popularity for an app (not the campaign search-term report):
 
 ```text
@@ -404,8 +406,8 @@ get_keyword_suggestions  { "adamId": 1615045598, "countriesOrRegions": ["PL"] }
 > **"LIFETIME_BUDGET_NOT_SUPPORTED"**
 > This organization does not accept a campaign lifetime budget (`budgetAmount`). That is common on pay-as-you-go accounts. Call `create_campaign` with only `dailyBudgetAmount` — omit `budgetAmount`, or pass `""`, `"0"`, or `"none"`, so the field is not sent.
 
-> **Ad group end time rejected**
-> `create_ad_group` and `update_ad_group` take `endTime` as `YYYY-MM-DD` and send it as a full date-time (`YYYY-MM-DDT00:00:00.000`), which is what the Apple Search Ads API expects. Search Match is the optional boolean `automatedKeywordsOptIn` on create and update.
+> **Ad group or campaign schedule rejected**
+> `create_ad_group`, `update_ad_group`, and `update_campaign` take `startTime` and `endTime` as `YYYY-MM-DD` and send them as a full date-time (`YYYY-MM-DDT00:00:00.000`), which is what Platform API v1 expects (`yyyy-MM-dd'T'HH:mm:ss.SSS`). Apple rejects a `startTime` in the past, so use a future date. Search Match is the optional boolean `automatedKeywordsOptIn` on ad group create and update.
 
 > **Server disconnects immediately**
 > A required credential is missing. You need all four: `ASA_CLIENT_ID`, `ASA_TEAM_ID`, `ASA_KEY_ID`, and `ASA_PRIVATE_KEY_PATH`.

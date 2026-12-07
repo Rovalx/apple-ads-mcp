@@ -129,7 +129,7 @@ Defaults: status=ENABLED, pricingModel=CPT, startTime=today, Search Match off un
     "update_ad_group",
     {
       title: "Update Ad Group",
-      description: "Update an ad group's configuration. Only provided fields are changed. Changing defaultBidAmount affects all keywords that don't have individual bids. Setting status to PAUSED stops delivery for this ad group only. Set automatedKeywordsOptIn to turn Search Match on or off. endTime is sent as a full date-time (YYYY-MM-DDT00:00:00.000).",
+      description: "Update an ad group's configuration. Only provided fields are changed. Changing defaultBidAmount affects all keywords that don't have individual bids. Setting status to PAUSED stops delivery for this ad group only. Set automatedKeywordsOptIn to turn Search Match on or off. startTime and endTime are optional Platform API v1 AdGroupUpdate fields, sent as a full date-time (YYYY-MM-DDT00:00:00.000). Apple rejects a startTime in the past; it must be later than the current time.",
       inputSchema: {
         campaignId: z.number().describe("The campaign ID"),
         adGroupId: z.number().describe("The ad group ID"),
@@ -138,13 +138,15 @@ Defaults: status=ENABLED, pricingModel=CPT, startTime=today, Search Match off un
         defaultBidAmount: z.string().optional().describe("New default bid — affects keywords without individual bids"),
         cpaGoal: z.string().optional().describe("New CPA goal"),
         currency: z.string().optional().describe("Currency code (default 'USD')"),
+        startTime: z.string().optional().describe("New start time (YYYY-MM-DD). Sent as YYYY-MM-DDT00:00:00.000. Apple rejects start times in the past."),
         endTime: z.string().optional().describe("New end time (YYYY-MM-DD). Sent as YYYY-MM-DDT00:00:00.000"),
         automatedKeywordsOptIn: z.boolean().optional().describe("Search Match on/off (automatedKeywordsOptIn)"),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
-    async ({ campaignId, adGroupId, name, status, defaultBidAmount, cpaGoal, currency, endTime, automatedKeywordsOptIn }) => {
+    async ({ campaignId, adGroupId, name, status, defaultBidAmount, cpaGoal, currency, startTime, endTime, automatedKeywordsOptIn }) => {
       try {
+        if (startTime) validateDate(startTime, "startTime");
         if (endTime) validateDate(endTime, "endTime");
 
         const cur = currency ?? "USD";
@@ -157,6 +159,7 @@ Defaults: status=ENABLED, pricingModel=CPT, startTime=today, Search Match off un
           if (cpaGoal) bidStrategy.targetCPA = money(cpaGoal, cur);
           body.bidStrategy = bidStrategy;
         }
+        if (startTime) body.startTime = toISO8601(startTime);
         if (endTime) body.endTime = toISO8601(endTime);
         if (automatedKeywordsOptIn !== undefined) body.automatedKeywordsOptIn = automatedKeywordsOptIn;
 
