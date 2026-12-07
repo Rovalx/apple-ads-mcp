@@ -34,7 +34,8 @@ export interface AdGroup {
   defaultBidAmount: Money | null;
   cpaGoal?: Money | null;
   automatedKeywordsOptIn: boolean;
-  targetingDimensions?: TargetingDimensions;
+  /** Platform API v1 audience targeting. Device class is targeting.deviceClass.include. */
+  targeting?: AdGroupTargeting;
   deleted: boolean;
   startTime: string;
   endTime?: string | null;
@@ -189,17 +190,34 @@ export interface CustomReport {
   [key: string]: unknown;
 }
 
-// --- Targeting Dimensions ---
+// --- Ad group targeting (Platform API v1 AdGroupTargeting) ---
 
-export interface TargetingDimensions {
-  age?: { included: Array<{ minAge: number; maxAge?: number }> } | null;
-  gender?: { included: ("M" | "F")[] } | null;
-  deviceClass?: { included: ("IPHONE" | "IPAD")[] } | null;
-  daypart?: { userTime: { included: number[] } } | null;
-  country?: { included: string[] } | null;
-  adminArea?: { included: string[] } | null;
-  locality?: { included: string[] } | null;
-  appDownloaders?: { included: number[]; excluded: number[] } | null;
+export type DeviceClassName = "IPHONE" | "IPAD";
+
+/** Shared include/exclude lists. deviceClass is include-only; exclude has no effect. */
+export interface TargetingCriterion {
+  include?: string[] | null;
+  exclude?: string[] | null;
+}
+
+/**
+ * AdGroup.targeting / AdGroupTargetingUpdate.
+ * Campaign Management API v5 used targetingDimensions.*.included. v1 uses targeting.*.include.
+ */
+export interface AdGroupTargeting {
+  country?: TargetingCriterion | null;
+  adminArea?: TargetingCriterion | null;
+  locality?: TargetingCriterion | null;
+  postalCode?: TargetingCriterion | null;
+  radius?: TargetingCriterion | null;
+  deviceClass?: TargetingCriterion | null;
+  minAge?: TargetingCriterion | null;
+  maxAge?: TargetingCriterion | null;
+  gender?: TargetingCriterion | null;
+  appCategory?: TargetingCriterion | null;
+  appDownloader?: TargetingCriterion | null;
+  daypart?: TargetingCriterion | null;
+  locationGroup?: TargetingCriterion | null;
 }
 
 // --- Create / Update request types ---
@@ -232,7 +250,8 @@ export interface AdGroupCreate {
   endTime?: string;
   cpaGoal?: Money;
   automatedKeywordsOptIn?: boolean;
-  targetingDimensions?: TargetingDimensions;
+  /** Partial AdGroupTargetingCreate. Device class is targeting.deviceClass.include. */
+  targeting?: AdGroupTargeting;
   status?: "ENABLED" | "PAUSED";
   pricingModel?: string;
 }
@@ -244,6 +263,11 @@ export interface AdGroupUpdate {
   startTime?: string;
   endTime?: string;
   automatedKeywordsOptIn?: boolean;
+  /**
+   * Partial AdGroupTargetingUpdate. Send only dimensions to change.
+   * Omitted dimensions stay unchanged, so device class does not require read-modify-write.
+   */
+  targeting?: AdGroupTargeting;
   status?: "ENABLED" | "PAUSED";
 }
 

@@ -1,5 +1,5 @@
 import type { MetricData } from "../types/reporting.js";
-import type { Ad, BudgetOrder, Campaign, Creative, Money } from "../types/apple-ads.js";
+import type { Ad, AdGroupTargeting, BudgetOrder, Campaign, Creative, Money, TargetingCriterion } from "../types/apple-ads.js";
 
 /** Page length is not the account total. Apple only returns totalCount when fetchTotalCount is set. */
 export function formatShownTotal(shown: number, total: number | null | undefined): string {
@@ -79,6 +79,35 @@ export function formatCampaignSummary(c: Campaign): string {
     `Countries: ${countries?.join(", ") ?? "N/A"}`,
     `App Adam ID: ${adamId ?? "N/A"}`,
   ].join("\n");
+}
+
+/** Prints AdGroup.targeting, including deviceClass.include, so a device-class update can be checked. */
+export function formatAdGroupTargeting(targeting: AdGroupTargeting | null | undefined): string {
+  const deviceClasses = targeting?.deviceClass?.include;
+  const deviceLine = `Device class (targeting.deviceClass.include): ${
+    deviceClasses?.length ? deviceClasses.join(", ") : "not set"
+  }`;
+  if (!targeting) return `${deviceLine}\nTargeting: none`;
+
+  const lines: string[] = [];
+  for (const [dimension, criterion] of Object.entries(targeting)) {
+    lines.push(...formatTargetingCriterion(dimension, criterion));
+  }
+  if (!lines.length) return `${deviceLine}\nTargeting: none`;
+  return [deviceLine, "Targeting:", ...lines].join("\n");
+}
+
+function formatTargetingCriterion(dimension: string, criterion: TargetingCriterion | null | undefined): string[] {
+  if (criterion == null) return [`  ${dimension}: null`];
+  const lines: string[] = [];
+  if (criterion.include === null) lines.push(`  ${dimension}.include: null`);
+  else if (Array.isArray(criterion.include)) lines.push(`  ${dimension}.include: ${criterion.include.join(", ") || "(empty)"}`);
+  if (criterion.exclude === null) lines.push(`  ${dimension}.exclude: null`);
+  else if (Array.isArray(criterion.exclude) && criterion.exclude.length) {
+    lines.push(`  ${dimension}.exclude: ${criterion.exclude.join(", ")}`);
+  }
+  if (!lines.length) lines.push(`  ${dimension}: ${JSON.stringify(criterion)}`);
+  return lines;
 }
 
 export function formatAdSummary(ad: Ad): string {

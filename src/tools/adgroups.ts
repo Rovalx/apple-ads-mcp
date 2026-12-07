@@ -3,11 +3,15 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { AppleAdsClient } from "../client/api-client.js";
 import type { ApiListResponse, ApiResponse, AdGroup } from "../types/apple-ads.js";
 import type { ReportResponse } from "../types/reporting.js";
-import { formatEntityStatus, formatMetrics, formatMoney, formatShownTotal } from "../utils/formatters.js";
+import { formatAdGroupTargeting, formatEntityStatus, formatMetrics, formatMoney, formatShownTotal } from "../utils/formatters.js";
 import { toISO8601 } from "../utils/date-helpers.js";
 import { handleToolError } from "../utils/error-handler.js";
 import { validateDate, validateMonthlyRange } from "../utils/validators.js";
-import { adGroupBid, buildV1Query, buildV1Report, equalsFilter, money, normalizeReportRows } from "../utils/v1.js";
+import { adGroupBid, buildV1Query, buildV1Report, deviceClassInclude, equalsFilter, money, normalizeReportRows } from "../utils/v1.js";
+
+const deviceClassesSchema = z.array(z.enum(["IPHONE", "IPAD"])).min(1).optional().describe(
+  'Device classes to include. Sent as Platform API v1 targeting.deviceClass.include (Campaign Management API v5 used targetingDimensions.deviceClass.included). Values: "IPHONE", "IPAD". ["IPHONE"] restricts the ad group to iPhone only; ["IPHONE","IPAD"] allows both. The include array replaces the current device class list. Omit to leave device targeting unchanged. On update, only deviceClass is sent: v1 modifies included targeting dimensions and leaves omitted ones unchanged, so age, gender, location, and the rest are not read back and not rewritten. deviceClass is include-only; exclude is not sent.'
+);
 
 export function registerAdGroupTools(server: McpServer, client: AppleAdsClient) {
   server.registerTool(
@@ -75,7 +79,9 @@ export function registerAdGroupTools(server: McpServer, client: AppleAdsClient) 
       title: "Create Ad Group",
       description: `Create a new ad group within a campaign. After creation, add targeting keywords (add_targeting_keywords) to start matching search queries. Optionally create ads with custom creatives (create_ad).
 
-Defaults: status=ENABLED, pricingModel=CPT, startTime=today, Search Match off unless automatedKeywordsOptIn is set. defaultBidAmount is sent as bidStrategy.bid. cpaGoal is sent as bidStrategy.targetCPA when provided (v5 cpaCap is sunset; prefer not to rely on it). startTime and endTime are sent as YYYY-MM-DDT00:00:00.000. campaignId is in the body, not the path.`,
+Defaults: status=ENABLED, pricingModel=CPT, startTime=today, Search Match off unless automatedKeywordsOptIn is set. defaultBidAmount is sent as bidStrategy.bid. cpaGoal is sent as bidStrategy.targetCPA when provided (v5 cpaCap is sunset; prefer not to rely on it). startTime and endTime are sent as YYYY-MM-DDT00:00:00.000. campaignId is in the body, not the path.
+
+Optional deviceClasses (IPHONE and/or IPAD) is sent as targeting.deviceClass.include. ["IPHONE"] restricts the new ad group to iPhone. deviceClass is include-only.`,
       inputSchema: {
         campaignId: z.number().describe("The campaign ID"),
         name: z.string().describe("Ad group name"),
@@ -86,10 +92,11 @@ Defaults: status=ENABLED, pricingModel=CPT, startTime=today, Search Match off un
         endTime: z.string().optional().describe("End time (YYYY-MM-DD). Sent as YYYY-MM-DDT00:00:00.000"),
         status: z.enum(["ENABLED", "PAUSED"]).optional().describe("Initial status (default 'ENABLED')"),
         automatedKeywordsOptIn: z.boolean().optional().describe("Search Match on/off (automatedKeywordsOptIn). Omit to leave Apple's default (false)"),
+        deviceClasses: deviceClassesSchema,
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
-    async ({ campaignId, name, defaultBidAmount, currency, cpaGoal, startTime, endTime, status, automatedKeywordsOptIn }) => {
+    async ({ campaignId, name, defaultBidAmount, currency, cpaGoal, startTime, endTime, status, automatedKeywordsOptIn, deviceClasses }) => {
       try {
         if (startTime) validateDate(startTime, "startTime");
         if (endTime) validateDate(endTime, "endTime");
@@ -111,11 +118,12 @@ Defaults: status=ENABLED, pricingModel=CPT, startTime=today, Search Match off un
         };
         if (endTime) body.endTime = toISO8601(endTime);
         if (automatedKeywordsOptIn !== undefined) body.automatedKeywordsOptIn = automatedKeywordsOptIn;
+        if (deviceClasses) body.targeting = deviceClassInclude(deviceClasses);
 
         const resp = await client.post<ApiResponse<AdGroup>>("/adgroups", body);
         return {
           content: [
-            { type: "text", text: `Created ad group "${resp.data.name}" (ID: ${resp.data.id}) in campaign ${campaignId}. Next: add_targeting_keywords` },
+            { type: "text", text: `Created ad group "${resp.data.name}" (ID: ${resp.data.id}) in campaign ${campaignId}. Next: add_targeting_keywords${deviceClasses ? `\nSent targeting.deviceClass.include: ${deviceClassInclude(deviceClasses).deviceClass.include.join(", ")}.\n${formatAdGroupTargeting(resp.data.targeting)}` : ""}` },
             { type: "text", text: JSON.stringify(resp.data, null, 2) },
           ],
         };
@@ -129,7 +137,7 @@ Defaults: status=ENABLED, pricingModel=CPT, startTime=today, Search Match off un
     "update_ad_group",
     {
       title: "Update Ad Group",
-      description: "Update an ad group's configuration. Only provided fields are changed. Changing defaultBidAmount affects all keywords that don't have individual bids. Setting status to PAUSED stops delivery for this ad group only. Set automatedKeywordsOptIn to turn Search Match on or off. startTime and endTime are optional Platform API v1 AdGroupUpdate fields, sent as a full date-time (YYYY-MM-DDT00:00:00.000). Apple rejects a startTime in the past; it must be later than the current time.",
+      description: "Update an ad group's configuration. Only provided fields are changed. Changing defaultBidAmount affects all keywords that don't have individual bids. Setting status to PAUSED stops delivery for this ad group only. Set automatedKeywordsOptIn to turn Search Match on or off. startTime and endTime are optional Platform API v1 AdGroupUpdate fields, sent as a full date-time (YYYY-MM-DDT00:00:00.000). Apple rejects a startTime in the past; it must be later than the current time. Optional deviceClasses is sent as targeting.deviceClass.include only. Platform API v1 updates targeting partially: omitted dimensions (age, gender, location, daypart, and the rest) stay unchanged, so this does not read-modify-write the whole targeting object. The include array replaces the device class list; [\"IPHONE\"] restricts delivery to iPhone. Verify with get_ad_group.",
       inputSchema: {
         campaignId: z.number().describe("The campaign ID"),
         adGroupId: z.number().describe("The ad group ID"),
@@ -141,10 +149,11 @@ Defaults: status=ENABLED, pricingModel=CPT, startTime=today, Search Match off un
         startTime: z.string().optional().describe("New start time (YYYY-MM-DD). Sent as YYYY-MM-DDT00:00:00.000. Apple rejects start times in the past."),
         endTime: z.string().optional().describe("New end time (YYYY-MM-DD). Sent as YYYY-MM-DDT00:00:00.000"),
         automatedKeywordsOptIn: z.boolean().optional().describe("Search Match on/off (automatedKeywordsOptIn)"),
+        deviceClasses: deviceClassesSchema,
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
-    async ({ campaignId, adGroupId, name, status, defaultBidAmount, cpaGoal, currency, startTime, endTime, automatedKeywordsOptIn }) => {
+    async ({ campaignId, adGroupId, name, status, defaultBidAmount, cpaGoal, currency, startTime, endTime, automatedKeywordsOptIn, deviceClasses }) => {
       try {
         if (startTime) validateDate(startTime, "startTime");
         if (endTime) validateDate(endTime, "endTime");
@@ -162,6 +171,10 @@ Defaults: status=ENABLED, pricingModel=CPT, startTime=today, Search Match off un
         if (startTime) body.startTime = toISO8601(startTime);
         if (endTime) body.endTime = toISO8601(endTime);
         if (automatedKeywordsOptIn !== undefined) body.automatedKeywordsOptIn = automatedKeywordsOptIn;
+        // v1 AdGroupUpdate.targeting is a partial update: omitted dimensions stay unchanged.
+        // Sending only deviceClass avoids wiping age, gender, location, and the rest.
+        // include itself is replaced, because PUT arrays are not merged.
+        if (deviceClasses) body.targeting = deviceClassInclude(deviceClasses);
 
         if (Object.keys(body).length === 0) {
           return { content: [{ type: "text", text: "No changes specified." }] };
@@ -170,7 +183,7 @@ Defaults: status=ENABLED, pricingModel=CPT, startTime=today, Search Match off un
         const resp = await client.put<ApiResponse<AdGroup>>(`/adgroups/${adGroupId}`, body);
         return {
           content: [
-            { type: "text", text: `Updated ad group "${resp.data.name}" (ID: ${resp.data.id})` },
+            { type: "text", text: `Updated ad group "${resp.data.name}" (ID: ${resp.data.id})${deviceClasses ? `\nSent targeting.deviceClass.include: ${deviceClassInclude(deviceClasses).deviceClass.include.join(", ")}. Only that dimension was sent; other targeting dimensions were left unchanged.\n${formatAdGroupTargeting(resp.data.targeting)}` : ""}` },
             { type: "text", text: JSON.stringify(resp.data, null, 2) },
           ],
         };
@@ -207,7 +220,7 @@ Defaults: status=ENABLED, pricingModel=CPT, startTime=today, Search Match off un
     "get_ad_group",
     {
       title: "Get Ad Group Details",
-      description: "Get full configuration of a specific ad group: bid settings, CPA goal, Search Match (automatedKeywordsOptIn), status, and scheduling. Use get_adgroup_report for performance metrics.",
+      description: "Get full configuration of a specific ad group: bid settings, CPA goal, Search Match (automatedKeywordsOptIn), status, scheduling, and targeting dimensions (AdGroup.targeting, including deviceClass.include). Use this to verify a deviceClasses update. Use get_adgroup_report for performance metrics.",
       inputSchema: {
         campaignId: z.number().describe("The campaign ID"),
         adGroupId: z.number().describe("The ad group ID"),
@@ -224,6 +237,7 @@ Defaults: status=ENABLED, pricingModel=CPT, startTime=today, Search Match off un
           `Default Bid: ${formatMoney(adGroupBid(ag))}`,
           ag.cpaGoal ? `CPA Goal: ${formatMoney(ag.cpaGoal)}` : null,
           `Search Match: ${ag.automatedKeywordsOptIn ? "on" : "off"}`,
+          formatAdGroupTargeting(ag.targeting),
         ].filter(Boolean).join("\n");
 
         return {
