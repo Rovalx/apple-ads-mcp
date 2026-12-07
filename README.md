@@ -378,6 +378,21 @@ Selected ad account is stored in `~/.apple-ads-mcp/state-v1.json`. Version 1.x k
 
 `update_ad_group` accepts optional `startTime` (Platform API v1 `AdGroupUpdate.startTime`), in addition to `endTime`. `update_campaign` accepts optional `startTime` and `endTime` (`CampaignUpdate` marks both mutable). Pass either as `YYYY-MM-DD`; the server sends `YYYY-MM-DDT00:00:00.000`. Apple rejects a start time in the past.
 
+`create_ad_group` and `update_ad_group` accept optional `deviceClasses`: `"IPHONE"` and/or `"IPAD"`. The server sends Platform API v1 `targeting.deviceClass.include`. Campaign Management API v5 used `targetingDimensions.deviceClass.included`; that field is not sent. `deviceClass` is include-only, so `exclude` is not sent.
+
+On update, only the `deviceClass` dimension is included in `targeting`. [Update an Ad Group](https://developer.apple.com/documentation/apple-ads-platform-api/adgroupupdate) treats `targeting` as a partial update: omitted dimensions stay unchanged. Age, gender, location, daypart, and the other dimensions are not read back and are not rewritten. The `include` array itself replaces the current device class list, because a PUT replaces arrays. `["IPHONE"]` restricts the ad group to iPhone. Omit `deviceClasses` to leave device targeting unchanged.
+
+`get_ad_group` prints `targeting`, including `targeting.deviceClass.include`, and returns the ad group JSON.
+
+iPhone only:
+
+```text
+update_ad_group  { "campaignId": 123, "adGroupId": 456, "deviceClasses": ["IPHONE"] }
+get_ad_group     { "campaignId": 123, "adGroupId": 456 }
+```
+
+Expect `targeting.deviceClass.include` to be `["IPHONE"]` and every other targeting dimension to be unchanged.
+
 Keyword popularity for an app (not the campaign search-term report):
 
 ```text

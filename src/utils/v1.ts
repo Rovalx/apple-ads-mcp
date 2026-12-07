@@ -1,3 +1,4 @@
+import type { DeviceClassName } from "../types/apple-ads.js";
 import type { MetricData } from "../types/reporting.js";
 
 /** v5 selector condition, still the shape tool params use. */
@@ -239,6 +240,21 @@ export function campaignDailyBudget(campaign: {
     ?? (campaign.dailyBudget?.amount && campaign.dailyBudget.currency
       ? { amount: campaign.dailyBudget.amount, currency: campaign.dailyBudget.currency }
       : null);
+}
+
+/**
+ * Platform API v1 AdGroupTargetingUpdate.deviceClass.
+ * Only this dimension is returned so a PUT leaves every other targeting dimension unchanged.
+ * The include array replaces the current device class list (arrays in a PUT are not merged).
+ */
+export function deviceClassInclude(deviceClasses: DeviceClassName[]): {
+  deviceClass: { include: DeviceClassName[] };
+} {
+  const include: DeviceClassName[] = [];
+  for (const value of deviceClasses) {
+    if (!include.includes(value)) include.push(value);
+  }
+  return { deviceClass: { include } };
 }
 
 export function adGroupBid(adGroup: {
